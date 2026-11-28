@@ -7,6 +7,7 @@ import java.util.Map;
 import org.springframework.stereotype.Service;
 
 
+@Service("basicBillCalculator")
 public class BasicBillCalculator implements BillCalculator {
 
 	@Override

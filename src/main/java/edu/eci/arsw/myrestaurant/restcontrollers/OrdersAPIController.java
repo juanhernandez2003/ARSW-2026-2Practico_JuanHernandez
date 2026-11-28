@@ -17,9 +17,16 @@
 package edu.eci.arsw.myrestaurant.restcontrollers;
 
 import edu.eci.arsw.myrestaurant.model.Order;
+import edu.eci.arsw.myrestaurant.model.RestaurantProduct;
+import edu.eci.arsw.myrestaurant.services.OrderServicesException;
 import edu.eci.arsw.myrestaurant.services.RestaurantOrderServices;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.TreeSet;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -40,17 +47,39 @@ public class OrdersAPIController {
     private RestaurantOrderServices orderServices;
 
     /**
-     * GET /orders : retorna las órdenes registradas, indexadas por número de mesa.
+     * GET /orders : retorna en JSON todas las órdenes, cada una con el listado
+     * de sus productos y el valor total de la cuenta (calculado con
+     * BasicBillCalculator).
      */
     @RequestMapping(method = RequestMethod.GET)
     public ResponseEntity<?> getOrders() {
         try {
-            Map<Integer, Order> orders = new ConcurrentHashMap<>();
-            for (Integer table : orderServices.getTablesWithOrders()) {
-                orders.put(table, orderServices.getTableOrder(table));
+            List<Map<String, Object>> response = new ArrayList<>();
+            for (Integer table : new TreeSet<>(orderServices.getTablesWithOrders())) {
+                Order order = orderServices.getTableOrder(table);
+                if (order == null) {
+                    continue; // la mesa se liberó mientras se armaba la respuesta
+                }
+                List<Map<String, Object>> products = new ArrayList<>();
+                for (String productName : order.getOrderedDishes()) {
+                    RestaurantProduct product = orderServices.getProductByName(productName);
+                    int amount = order.getDishOrderedAmount(productName);
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("product", productName);
+                    item.put("amount", amount);
+                    item.put("unitPrice", product.getPrice());
+                    item.put("subtotal", amount * product.getPrice());
+                    products.add(item);
+                }
+                Map<String, Object> orderBill = new LinkedHashMap<>();
+                orderBill.put("tableNumber", table);
+                orderBill.put("products", products);
+                orderBill.put("total", orderServices.calculateTableBill(table));
+                response.add(orderBill);
             }
-            return new ResponseEntity<>(orders, HttpStatus.OK);
-        } catch (Exception ex) {
+            return new ResponseEntity<>(response, HttpStatus.OK);
+        } catch (OrderServicesException ex) {
+            Logger.getLogger(OrdersAPIController.class.getName()).log(Level.SEVERE, null, ex);
             return new ResponseEntity<>(ex.getMessage(), HttpStatus.NOT_FOUND);
         }
     }
